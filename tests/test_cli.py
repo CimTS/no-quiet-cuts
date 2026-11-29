@@ -57,9 +57,21 @@ def test_receipt_cannot_overwrite_baseline(project, alias):
 def test_root_executable_and_explicit_command_override(project):
     project.pin(command=f"{JUNIT} {{report}}")
     proc = subprocess.run(
-        [ROOT / "no-quiet-cuts", "check", "--repo", project.repo, "--baseline",
-         project.baseline, "--test", JUNIT],
-        capture_output=True, text=True, cwd=project.root, env=project.env, check=False,
+        [
+            ROOT / "no-quiet-cuts",
+            "check",
+            "--repo",
+            project.repo,
+            "--baseline",
+            project.baseline,
+            "--test",
+            JUNIT,
+        ],
+        capture_output=True,
+        text=True,
+        cwd=project.root,
+        env=project.env,
+        check=False,
     )
     assert proc.returncode == 0 and json.loads(proc.stdout)["command"] == JUNIT
 

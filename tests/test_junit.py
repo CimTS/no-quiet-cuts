@@ -8,7 +8,7 @@ def test_junit_command_and_nested_namespaces(project, arg):
     (project.repo / "suite.xml").write_text(
         '<testsuites xmlns="urn:junit"><testsuite><testsuite tests="2">'
         '<testcase name="standalone"/><testcase classname="cls" name="x"><skipped/>'
-        '</testcase></testsuite></testsuite></testsuites>'
+        "</testcase></testsuite></testsuite></testsuites>"
     )
     data = project.pin("--with-ids", command=JUNIT + arg)
     assert data["collected"]["ids"] == ["cls::x", "standalone"]
@@ -16,17 +16,23 @@ def test_junit_command_and_nested_namespaces(project, arg):
     assert project.check()[0] == 0
 
 
-@pytest.mark.parametrize("body", [
-    "", "<truncated", "<other/>", "<testsuite/>",
-    '<testsuite errors="1"><testcase name="x"/></testsuite>',
-    '<testsuite tests="2"><testcase name="x"/></testsuite>',
-    '<testsuite><testcase name="x"><error/></testcase></testsuite>',
-    '<testsuite><testcase name="x"><failure/></testcase></testsuite>',
-    '<testsuite><testcase/></testsuite>',
-    '<testsuite><testcase name="a"/><testcase name="a"/></testsuite>',
-    '<testsuite><testcase name="a/b"/><testcase name="a\\b"/></testsuite>',
-    '<testsuite><testcase name="bad&#10;id"/></testsuite>',
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        "",
+        "<truncated",
+        "<other/>",
+        "<testsuite/>",
+        '<testsuite errors="1"><testcase name="x"/></testsuite>',
+        '<testsuite tests="2"><testcase name="x"/></testsuite>',
+        '<testsuite><testcase name="x"><error/></testcase></testsuite>',
+        '<testsuite><testcase name="x"><failure/></testcase></testsuite>',
+        "<testsuite><testcase/></testsuite>",
+        '<testsuite><testcase name="a"/><testcase name="a"/></testsuite>',
+        '<testsuite><testcase name="a/b"/><testcase name="a\\b"/></testsuite>',
+        '<testsuite><testcase name="bad&#10;id"/></testsuite>',
+    ],
+)
 def test_inconclusive_xml_refuses(project, body):
     (project.repo / "suite.xml").write_text(body)
     code, result = project.snapshot()
@@ -45,3 +51,12 @@ def test_missing_stale_and_nonzero_reports_refuse(project):
         "sys.exit(1)\n"
     )
     assert project.check()[0] == 1
+
+
+def test_placeholder_inside_option_with_spaces(project):
+    (project.repo / "emit suite.py").write_text(
+        "import shutil, sys\noption, path = sys.argv[1].split('=', 1)\n"
+        "assert option == '--xml'\nshutil.copyfile('suite.xml', path)\n"
+    )
+    project.pin(command=f'{PYTHON} "emit suite.py" --xml={{report}}')
+    assert project.check()[0] == 0

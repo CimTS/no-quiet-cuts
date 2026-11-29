@@ -42,8 +42,11 @@ def compare(before, after, allow_new):
     new_skips, unskipped, unknown_skips = changes(before.skipped, after.skipped)
     rule = collection_rule(before.collected, after.collected, allow_new)
     return rule or skip_rule(before.skipped, after.skipped), {
-        "added": added, "missing": missing, "missing_hashes": unknown,
-        "newly_skipped": new_skips, "no_longer_skipped": unskipped,
+        "added": added,
+        "missing": missing,
+        "missing_hashes": unknown,
+        "newly_skipped": new_skips,
+        "no_longer_skipped": unskipped,
         "no_longer_skipped_hashes": unknown_skips,
     }
 

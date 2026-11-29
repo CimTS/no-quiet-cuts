@@ -30,8 +30,10 @@ def read_suite(element, collected, skipped):
         elif child.tag in {"error", "failure"}:
             raise Refusal("runner_error", "JUnit reports a suite error or failure")
     actual = {
-        "tests": len(collected) - start, "skipped": len(skipped) - skipped_start,
-        "errors": 0, "failures": 0,
+        "tests": len(collected) - start,
+        "skipped": len(skipped) - skipped_start,
+        "errors": 0,
+        "failures": 0,
     }
     for field, count in actual.items():
         value = element.get(field)

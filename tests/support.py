@@ -50,7 +50,11 @@ class Project:
     def cli(self, *args):
         proc = subprocess.run(
             [sys.executable, "-m", "no_quiet_cuts", *map(str, args)],
-            cwd=self.root, env=self.env, capture_output=True, text=True, check=False,
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         assert proc.stdout.strip(), (proc.returncode, proc.stderr)
         report = json.loads(proc.stdout)

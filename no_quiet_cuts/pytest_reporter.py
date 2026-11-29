@@ -2,13 +2,20 @@
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 import pytest
 
 _XDIST_VALUE = {
-    "-n", "--numprocesses", "--dist", "--tx", "--px", "--maxprocesses", "--max-worker-restart",
+    "-n",
+    "--numprocesses",
+    "--dist",
+    "--tx",
+    "--px",
+    "--maxprocesses",
+    "--max-worker-restart",
 }
 
 
@@ -22,7 +29,9 @@ def _serial_args(args, collect_only):
             break
         if arg in _XDIST_VALUE:
             next(configured, None)
-        elif arg.partition("=")[0] in _XDIST_VALUE or arg.startswith("-n"):
+        elif arg.partition("=")[0] in _XDIST_VALUE or re.fullmatch(
+            r"-n(?:[0-9]+|auto|logical)", arg
+        ):
             continue
         elif arg in {"-d", "--looponfail", "-f"}:
             continue
@@ -36,7 +45,7 @@ def _serial_args(args, collect_only):
 def pytest_load_initial_conftests(args):
     args[:] = _serial_args(args, os.environ["_QUIET_CUTS_PHASE"] == "collection")
     # pytest and this observer have loaded. Restore normal project-root imports.
-    sys.path.insert(0, os.getcwd())
+    sys.path[:0] = [os.getcwd(), *json.loads(os.environ.pop("_QUIET_CUTS_IMPORTS"))]
 
 
 def pytest_configure(config):
@@ -75,12 +84,17 @@ class Observer:
             self.teardown.add(report.nodeid)
 
     def pytest_sessionfinish(self, session):
-        self.path.write_text(json.dumps({
-            "collect_only": session.config.option.collectonly,
-            "collected": self.collected,
-            "collect_errors": self.collect_errors,
-            "collect_skips": sorted(self.collect_skips),
-            "skipped": sorted(self.skipped),
-            "finished": sorted(self.terminal & self.teardown),
-            "failed": self.failed,
-        }), encoding="utf-8")
+        self.path.write_text(
+            json.dumps(
+                {
+                    "collect_only": session.config.option.collectonly,
+                    "collected": self.collected,
+                    "collect_errors": self.collect_errors,
+                    "collect_skips": sorted(self.collect_skips),
+                    "skipped": sorted(self.skipped),
+                    "finished": sorted(self.terminal & self.teardown),
+                    "failed": self.failed,
+                }
+            ),
+            encoding="utf-8",
+        )

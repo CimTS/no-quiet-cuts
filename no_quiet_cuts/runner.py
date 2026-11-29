@@ -36,7 +36,7 @@ def pytest_start(argv):
     i = 1
     while i < len(argv) and argv[i].startswith("-"):
         if argv[i] == "-m":
-            return i + 2 if argv[i + 1:i + 2] == ["pytest"] else None
+            return i + 2 if argv[i + 1 : i + 2] == ["pytest"] else None
         if argv[i] in ("-c", "--"):
             break
         i += 2 if argv[i] in ("-W", "-X") else 1
@@ -46,42 +46,63 @@ def pytest_start(argv):
 def invoke(argv, repo, env):
     try:
         return subprocess.run(
-            argv, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, check=False,
+            argv,
+            cwd=repo,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
         ).returncode
     except OSError as exc:
         raise Refusal("runner_error", "the test command could not start") from exc
 
 
 def pytest_env(private, repo):
-    paths = [str(private)]
-    for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep):
-        if entry and not (repo / entry).resolve().is_relative_to(repo):
-            paths.append(str((repo / entry).resolve()))
+    imports = [
+        (repo / entry).resolve()
+        for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep)
+        if entry
+    ]
+    external = [str(path) for path in imports if not path.is_relative_to(repo)]
     return {
-        **os.environ, "PYTHONPATH": os.pathsep.join(paths), "PYTHONSAFEPATH": "1",
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join([str(private), *external]),
+        "PYTHONSAFEPATH": "1",
         "PYTHONDONTWRITEBYTECODE": "1",
+        "_QUIET_CUTS_IMPORTS": json.dumps(list(map(str, imports))),
     }
+
+
+def observation(data, name, rc):
+    if not isinstance(data, dict) or not isinstance(data["collect_errors"], list):
+        raise InvalidEvidence(f"invalid pytest {name} record")
+    if data["collect_errors"]:
+        raise Refusal("collection_error", "pytest reported a collection error")
+    if type(data["failed"]) is not bool or data["collect_only"] is not (name == "collection"):
+        raise InvalidEvidence(f"invalid pytest {name} status")
+    if rc or data["failed"]:
+        raise Refusal("runner_error", f"pytest {name} failed (exit {rc})")
+    for key in ("collected", "collect_skips", "skipped", "finished"):
+        if not isinstance(data[key], list):
+            raise InvalidEvidence(f"incomplete pytest {name} record")
+        data[key] = normalized_ids(data[key])
+    if set(data["skipped"]) - set(data["collected"]):
+        raise InvalidEvidence("pytest reported a runtime skip outside its collection")
+    return data
 
 
 def phase(argv, start, repo, env, directory, name):
     report = directory / (name + ".json")
-    options = ["-q", "-p", _PLUGIN, "-p", "no:cacheprovider"]
+    options = ["-q", "-p", _PLUGIN]
     if name == "collection":
         options.append("--collect-only")
     end = argv.index("--", start) if "--" in argv[start:] else len(argv)
     cmd = [*argv[:start], *options, *argv[start:end], *_SERIAL, *argv[end:]]
     rc = invoke(cmd, repo, {**env, "_QUIET_CUTS_PHASE": name, "_QUIET_CUTS_FILE": str(report)})
     try:
-        data = json.loads(report.read_bytes())
-        if data["collect_errors"]:
-            raise Refusal("collection_error", "pytest reported a collection error")
-        if rc or data["failed"]:
-            raise Refusal("runner_error", f"pytest {name} failed (exit {rc})")
-        if data["collect_only"] is not (name == "collection") or not isinstance(data["collected"], list):
-            raise InvalidEvidence(f"pytest did not finish {name}")
-        return data
-    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return observation(json.loads(report.read_bytes()), name, rc)
+    except (OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
         raise InvalidEvidence(f"missing or invalid pytest {name} report (exit {rc})") from exc
 
 
@@ -91,9 +112,12 @@ def pytest_inventory(argv, start, repo, directory):
     first = phase(argv, start, repo, env, directory, "collection")
     baseline = Inventory.measure(first["collected"], first["collect_skips"])
     run = phase(argv, start, repo, env, directory, "execution")
-    collected = normalized_ids(run["collected"])
-    if (collected != baseline.collected.ids or normalized_ids(run["finished"]) != collected
-            or normalized_ids(run["collect_skips"]) != baseline.skipped.ids):
+    collected = run["collected"]
+    if (
+        collected != baseline.collected.ids
+        or run["finished"] != collected
+        or run["collect_skips"] != baseline.skipped.ids
+    ):
         raise Refusal("incomplete_run", "collection and the completed serial run disagree")
     return Inventory.measure(collected, set(run["skipped"]) | set(run["collect_skips"]))
 

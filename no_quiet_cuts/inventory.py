@@ -105,8 +105,12 @@ class Inventory:
 
     def baseline(self, runner, command, with_ids):
         return {
-            "version": 1, "tool_version": __version__, "runner": runner, "command": command,
-            "collected": self.collected.record(with_ids), "skipped": self.skipped.record(with_ids),
+            "version": 1,
+            "tool_version": __version__,
+            "runner": runner,
+            "command": command,
+            "collected": self.collected.record(with_ids),
+            "skipped": self.skipped.record(with_ids),
         }
 
     @classmethod
@@ -116,7 +120,9 @@ class Inventory:
                 raise ValueError
             if obj["runner"] not in ("pytest", "junit"):
                 raise ValueError
-            if not all(isinstance(obj[k], str) and obj[k].strip() for k in ("tool_version", "command")):
+            if not all(
+                isinstance(obj[k], str) and obj[k].strip() for k in ("tool_version", "command")
+            ):
                 raise ValueError
             inventory = cls(read_group(obj["collected"]), read_group(obj["skipped"]))
             if not inventory.collected.count:

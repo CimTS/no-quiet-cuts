@@ -40,15 +40,23 @@ def test_rule_removal(tmp_path, case, module, guard):
     replacement = "if False:" if guard.startswith("if ") else "return None"
     mutant = good.replace(guard, replacement)
     env = {
-        **os.environ, "PYTHONPATH": str(repo), "PYTHONDONTWRITEBYTECODE": "1",
-        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_ADDOPTS": "", "PYTEST_PLUGINS": "",
+        **os.environ,
+        "PYTHONPATH": str(repo),
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+        "PYTEST_ADDOPTS": "",
+        "PYTEST_PLUGINS": "",
     }
     node = f"tests/test_rules.py::test_{case}"
     for phase, text, expected in [("red", mutant, 1), ("green", good, 0), ("revert", mutant, 1)]:
         file.write_text(text)
         proc = subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "--tb=short", node],
-            env=env, cwd=repo, capture_output=True, text=True, check=False,
+            env=env,
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         assert proc.returncode == expected, proc.stdout + proc.stderr
         if expected:
