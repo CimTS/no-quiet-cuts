@@ -122,7 +122,9 @@ def test_baseline_trust_checks_symlinks_in_either_direction(project):
 def test_check_detects_changed_external_input_during_run(project):
     project.pin()
     with (project.repo / "emit.py").open("a") as f:
-        f.write(f"from pathlib import Path\nPath({str(project.baseline)!r}).write_bytes(b'changed')\n")
+        f.write(
+            f"from pathlib import Path\nPath({str(project.baseline)!r}).write_bytes(b'changed')\n"
+        )
     code, result = project.check()
     assert code == 1 and result["rule"] == "baseline_trust"
 
@@ -149,3 +151,97 @@ def test_empty_git_directory_does_not_expand_candidate(project):
     (project.root / ".git").mkdir()
     project.pin()
     assert project.check()[0] == 0
+
+
+@pytest.mark.parametrize("route", ["directory_alias", "chained_link"])
+def test_trust_follows_each_symlink_component(project, route):
+    project.pin()
+    (project.repo / "indirect").symlink_to(project.baseline)
+    if route == "directory_alias":
+        alias = project.root / "alias"
+        alias.symlink_to(project.repo, target_is_directory=True)
+        project.baseline = alias / "indirect"
+    else:
+        project.baseline = project.root / "indirect"
+        project.baseline.symlink_to(project.repo / "indirect")
+    code, report = project.check()
+    assert code == 1 and report["rule"] == "baseline_trust"
+
+
+@pytest.mark.parametrize("target", ["baseline", "pin"])
+def test_failed_in_tree_snapshot_preserves_previous_pair(tmp_path, monkeypatch, target):
+    from no_quiet_cuts import storage
+
+    baseline = tmp_path / "baseline"
+    pin = tmp_path / "state" / "pin"
+    storage.save_baseline(baseline, pin, b"old")
+    original_write = storage.atomic_write
+
+    def refuse_one(path, data):
+        if path == (baseline if target == "baseline" else pin):
+            raise OSError("file could not be replaced")
+        original_write(path, data)
+
+    monkeypatch.setattr(storage, "atomic_write", refuse_one)
+    with pytest.raises(OSError):
+        storage.save_baseline(baseline, pin, b"new")
+    assert storage.read_baseline(baseline, pin) == b"old"
+
+
+def test_simultaneous_snapshots_leave_one_complete_pair(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from no_quiet_cuts import storage
+
+    baseline, pin = tmp_path / "baseline", tmp_path / "state" / "pin"
+    first_published, second_started, second_done = Event(), Event(), Event()
+    original_write = storage.atomic_write
+
+    def write(path, data):
+        original_write(path, data)
+        if path == baseline and data == b"first":
+            first_published.set()
+            assert second_started.wait(5)
+            second_done.wait(0.2)
+
+    def second():
+        assert first_published.wait(5)
+        second_started.set()
+        storage.save_baseline(baseline, pin, b"second")
+        second_done.set()
+
+    monkeypatch.setattr(storage, "atomic_write", write)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = pool.submit(storage.save_baseline, baseline, pin, b"first")
+        b = pool.submit(second)
+        a.result(timeout=8)
+        b.result(timeout=8)
+    assert storage.read_baseline(baseline, pin) == b"second"
+
+
+def test_in_tree_baseline_in_parent_of_test_directory(project):
+    import subprocess
+
+    checkout = project.repo
+    subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+    project.repo = checkout / "tests"
+    project.repo.mkdir()
+    for filename in ("emit.py", "suite.xml"):
+        (checkout / filename).rename(project.repo / filename)
+    project.baseline = checkout / "baseline.json"
+    project.pin()
+    replacement = project.root / "other.json"
+    project.suite(["a"])
+    code, _ = project.cli(
+        "snapshot", "--repo", project.repo, "--out", replacement, "--test", "python emit.py"
+    )
+    assert code == 0
+    project.baseline.write_bytes(replacement.read_bytes())
+    assert project.check()[1]["rule"] == "baseline_trust"
+
+
+def test_symlink_loop_returns_a_refusal(project):
+    project.baseline.symlink_to(project.baseline)
+    code, report = project.check()
+    assert code == 1 and report["verdict"] == "refused"

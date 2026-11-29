@@ -28,9 +28,13 @@ def options():
     check = sub.add_parser("check", help="compare a candidate with a trusted baseline")
     for cmd in (snapshot, check):
         cmd.add_argument("--repo", required=True, type=Path, help="candidate project directory")
-        cmd.add_argument("--test", metavar="CMD", help="pytest command or a JUnit-producing command")
+        cmd.add_argument(
+            "--test", metavar="CMD", help="pytest command or a JUnit-producing command"
+        )
         cmd.add_argument("--receipt", type=Path, metavar="FILE", help="also save the JSON decision")
-    snapshot.add_argument("--out", required=True, type=Path, dest="baseline", help="baseline to write")
+    snapshot.add_argument(
+        "--out", required=True, type=Path, dest="baseline", help="baseline to write"
+    )
     snapshot.add_argument("--with-ids", action="store_true", help="keep readable ID lists")
     check.add_argument("--baseline", required=True, type=Path, help="reference baseline to read")
     check.add_argument("--allow-new", action="store_true", help="admit additions to the suite")
@@ -40,7 +44,8 @@ def options():
 def independent_outputs(args, pin):
     if args.receipt and same_file(args.baseline, args.receipt):
         raise Usage("receipt and baseline require separate files")
-    if pin and any(same_file(p, pin) for p in (args.baseline, args.receipt) if p):
+    reserved = (pin, pin.with_suffix(".lock")) if pin else ()
+    if any(same_file(p, r) for p in (args.baseline, args.receipt) if p for r in reserved):
         raise Usage("output paths must be separate from the trust pin")
 
 
@@ -85,9 +90,9 @@ def main(argv=None):
     try:
         args = options().parse_args(argv)
         report["action"] = args.action
-        repo = args.repo.resolve()
-        if not repo.is_dir():
+        if not args.repo.is_dir():
             raise Usage("--repo must name an existing directory")
+        repo = args.repo.resolve()
         pin = trust_pin(repo, args.baseline)
         independent_outputs(args, pin)
         receipt = args.receipt
@@ -107,8 +112,10 @@ def main(argv=None):
         try:
             independent_outputs(args, pin)
             atomic_write(receipt, json_bytes(report))
-        except (OSError, Usage):
-            report.update(verdict="refused", rule="receipt_error", reason="could not save the receipt")
+        except (OSError, Usage, Refusal):
+            report.update(
+                verdict="refused", rule="receipt_error", reason="could not save the receipt"
+            )
             status = 2
     sys.stdout.write(json_bytes(report).decode("utf-8"))
     return status
