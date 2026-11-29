@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "no-quiet-cuts"
+dynamic = ["version"]
+description = "Refuse changes that silently drop, replace or skip tests"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/CimTS/no-quiet-cuts"
+
+[project.scripts]
+no-quiet-cuts = "no_quiet_cuts.cli:main"
+
+[tool.setuptools]
+packages = ["no_quiet_cuts"]
+
+[tool.setuptools.dynamic]
+version = {attr = "no_quiet_cuts.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10

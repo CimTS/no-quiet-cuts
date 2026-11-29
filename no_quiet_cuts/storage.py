@@ -32,7 +32,8 @@ def same_file(left, right):
 
 def checkout_root(repo):
     for directory in (repo, *repo.parents):
-        if (directory / ".git").exists():
+        metadata = directory / ".git"
+        if metadata.is_file() or (metadata / "HEAD").is_file():
             return directory
     return repo
 

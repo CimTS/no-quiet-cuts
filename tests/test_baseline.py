@@ -143,3 +143,9 @@ def test_atomic_write_failure_preserves_previous_file(tmp_path, monkeypatch):
         atomic_write(path, b"new")
     assert path.read_bytes() == b"old"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_empty_git_directory_does_not_expand_candidate(project):
+    (project.root / ".git").mkdir()
+    project.pin()
+    assert project.check()[0] == 0
